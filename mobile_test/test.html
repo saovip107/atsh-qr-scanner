@@ -1,0 +1,218 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ATSH - WeChat WASM T08</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 24px;
+            background: #f5f5f5;
+        }
+        h2 {
+            color: #e87500;
+        }
+        pre {
+            background: white;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            line-height: 1.8;
+        }
+    </style>
+</head>
+<body>
+
+<h2>ATSH - WeChat WASM T08</h2>
+
+<p>Chọn các ảnh CCCD cần kiểm thử.</p>
+
+<input id="files"
+       type="file"
+       accept="image/*"
+       multiple
+       disabled>
+
+<pre id="out">Loading WASM Engine...</pre>
+
+<script src="wechat-qr.js"></script>
+
+<script>
+
+const out = document.getElementById("out");
+const files = document.getElementById("files");
+
+(async () => {
+
+    let m;
+
+    try {
+
+        const loadStart = performance.now();
+
+        m = await createWeChatQR();
+
+        const status = m.init();
+
+        if (status !== "READY") {
+            throw new Error(status);
+        }
+
+        const loadTime =
+            performance.now() - loadStart;
+
+        out.textContent =
+            "WASM MODULE LOADED\n" +
+            "INIT STATUS: READY\n" +
+            "ENGINE LOAD TIME: " +
+            loadTime.toFixed(1) + " ms\n\n" +
+            "Please select test images.";
+
+        files.disabled = false;
+
+        files.onchange = async () => {
+
+            files.disabled = true;
+
+            const selected = [...files.files].sort(
+                (a, b) => a.name < b.name
+                    ? -1 : a.name > b.name ? 1 : 0
+            );
+
+            let total = 0;
+            let success = 0;
+            let failed = 0;
+            let errors = 0;
+            let totalTime = 0;
+            let timed = 0;
+
+            const hits = [];
+
+            out.textContent =
+                "WECHAT WASM T08 TEST\n" +
+                "====================\n\n";
+
+            for (const file of selected) {
+
+                total++;
+
+                let bitmap;
+
+                try {
+
+                    bitmap = await createImageBitmap(file);
+
+                    const canvas =
+                        document.createElement("canvas");
+
+                    canvas.width = bitmap.width;
+                    canvas.height = bitmap.height;
+
+                    const ctx = canvas.getContext("2d");
+
+                    ctx.drawImage(bitmap, 0, 0);
+
+                    const image = ctx.getImageData(
+                        0, 0,
+                        canvas.width,
+                        canvas.height
+                    );
+
+                    const start = performance.now();
+
+                    const result = m.decode(
+                        image.data,
+                        canvas.width,
+                        canvas.height,
+                        true
+                    );
+
+                    const elapsed =
+                        performance.now() - start;
+
+                    totalTime += elapsed;
+                    timed++;
+
+                    if (result.length > 0) {
+                        success++;
+                        hits.push(total);
+                    } else {
+                        failed++;
+                    }
+
+                    out.textContent +=
+                        "Image " + total + ": " +
+                        canvas.width + " x " +
+                        canvas.height + " | " +
+                        (result.length ? "READ" : "FAIL") +
+                        " | " + elapsed.toFixed(1) +
+                        " ms | Results: " +
+                        result.length + "\n";
+
+                } catch (e) {
+
+                    errors++;
+
+                    let detail = String(e);
+
+                    try {
+                        if (typeof m.getExceptionMessage === "function") {
+                            detail = JSON.stringify(
+                                m.getExceptionMessage(e)
+                            );
+                        }
+                    } catch (_) {}
+
+                    out.textContent +=
+                        "Image " + total +
+                        ": ERROR | " + detail + "\n";
+
+                } finally {
+
+                    if (bitmap) bitmap.close();
+
+                }
+
+                await new Promise(
+                    resolve => setTimeout(resolve, 0)
+                );
+
+            }
+
+            out.textContent +=
+                "\n====================\n" +
+                "SUMMARY\n" +
+                "====================\n" +
+                "Total images: " + total + "\n" +
+                "READ: " + success + "/" + total + "\n" +
+                "FAIL: " + failed + "\n" +
+                "ERROR: " + errors + "\n" +
+                "Mean decode time: " +
+                (timed ? (totalTime / timed).toFixed(1) : "N/A") +
+                " ms\n" +
+                "Images read: [" + hits.join(", ") + "]\n" +
+                "Accuracy: Not verified";
+
+            files.disabled = false;
+            files.value = "";
+
+        };
+
+    } catch (e) {
+
+        out.textContent +=
+            "\nINIT ERROR: " + String(e);
+
+        console.error(e);
+
+    }
+
+})();
+
+</script>
+
+</body>
+</html>
